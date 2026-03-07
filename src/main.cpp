@@ -20,8 +20,6 @@
 // Define pin for button
 #define BUTTONPIN 0
 
-#define SEALEVELPRESSURE_HPA (1013.25)
-
 // Initialize the OLED display using Wire library
 SSD1306Wire display(0x3c, 8, 9);
 OLEDDisplayUi ui(&display);
@@ -35,6 +33,7 @@ unsigned long delayTime;
 float temperature_value = 20;
 float humidity_value = 50;
 float pressure_value = 1013;
+float sealevel_pressure_hpa = 1013.25;
 float altitude_value = 0;
 float dewpoint_value = 0;
 
@@ -228,7 +227,7 @@ void printValues()
 {
   Serial.print("Temperature = ");
   Serial.print(bme.readTemperature());
-  Serial.println(" *C");
+  Serial.println(" °C");
 
   Serial.print("Pressure = ");
 
@@ -236,7 +235,7 @@ void printValues()
   Serial.println(" hPa");
 
   Serial.print("Approx. Altitude = ");
-  Serial.print(bme.readAltitude(SEALEVELPRESSURE_HPA));
+  Serial.print(bme.readAltitude(sealevel_pressure_hpa));
   Serial.println(" m");
 
   Serial.print("Humidity = ");
@@ -319,10 +318,19 @@ void setup()
 
   pinMode(BUTTONPIN, INPUT);
 
+  delay(1000); // Wait a second
+
+  // Take an initial measurement of the sealevel pressure
+  pressure_value = bme.readPressure() / 100.0F;
+  Serial.println("Pressure hPa: " + String(pressure_value));
+  sealevel_pressure_hpa = bme.seaLevelForAltitude(146.0, pressure_value);
+  Serial.println("Sealevel Pressure hPa: " + String(sealevel_pressure_hpa));
+
   Serial.println();
 }
 
 int remainingTimeBudgetTemp = 0;
+int nextFrameDelay = 700;
 unsigned long last_millis = 0;
 
 void loop()
@@ -348,7 +356,7 @@ void loop()
     temperature_value = bme.readTemperature();
     humidity_value = bme.readHumidity();
     pressure_value = bme.readPressure() / 100.0F;
-    altitude_value = bme.readAltitude(SEALEVELPRESSURE_HPA);
+    altitude_value = bme.readAltitude(sealevel_pressure_hpa);
     float v = log10(humidity_value / 100.0F * 6.1078 * exp10((7.5 * temperature_value) / (237.3 + temperature_value)) / 6.1078);
     dewpoint_value = (237.3 * v) / (7.5 - v);
 
@@ -372,9 +380,11 @@ void loop()
   }
 
   // Check if the button is pressed
-  if (buttonState == HIGH)
+  if (buttonState == HIGH && nextFrameDelay <= 0)
   {
     ui.nextFrame();
+    Serial.println("Next Frame");
+    nextFrameDelay = 500;
   }
 
   if (remainingTimeBudget > 0)
@@ -383,6 +393,7 @@ void loop()
     // Don't do stuff if you are below your
     // time budget.
     remainingTimeBudgetTemp -= remainingTimeBudget;
+    nextFrameDelay -= remainingTimeBudget;
     delay(remainingTimeBudget);
     // delay(min(delayMS, (uint32_t)remainingTimeBudget));
   }
