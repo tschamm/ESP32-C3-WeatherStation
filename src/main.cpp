@@ -17,8 +17,13 @@
 // Include the CircularBuffer library
 #include <CircularBuffer.hpp>
 
+// Include the OneButton library
+#include "OneButton.h"
+
 // Define pin for button
-#define BUTTONPIN 0
+#define PIN_INPUT 0
+
+#define VERSION "3.0"
 
 // Initialize the OLED display using Wire library
 SSD1306Wire display(0x3c, 8, 9);
@@ -49,6 +54,9 @@ CircularBuffer<float, 96> temp_longtime;
 int sample_time = 1; // minutes
 
 bool weather_mode = false;
+bool clicked = false;
+bool long_clicked = false;
+bool double_clicked = false;
 
 const uint8_t activeSymbol[] PROGMEM = {
     0B00000000,
@@ -70,7 +78,36 @@ const uint8_t inactiveSymbol[] PROGMEM = {
     0B00000000,
     0B00000000};
 
-int buttonState = 0; // variable for reading the pushbutton status
+// int buttonState = 0; // variable for reading the pushbutton status
+OneButton button(PIN_INPUT, false, false);
+
+void click(void *oneButton)
+{
+  clicked = true;
+  double_clicked = false;
+  long_clicked = false;
+}
+
+void doubleClick(void *oneButton)
+{
+  clicked = false;
+  double_clicked = true;
+  long_clicked = false;
+}
+
+void longPress(void *oneButton)
+{
+  clicked = false;
+  double_clicked = false;
+  long_clicked = true;
+}
+
+void versionOverlay(OLEDDisplay *display, OLEDDisplayUiState *state)
+{
+  display->setTextAlignment(TEXT_ALIGN_RIGHT);
+  display->setFont(ArialMT_Plain_10);
+  display->drawString(128, 0, String(VERSION));
+}
 
 void drawFrameTemperature(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t x, int16_t y)
 {
@@ -79,7 +116,7 @@ void drawFrameTemperature(OLEDDisplay *display, OLEDDisplayUiState *state, int16
   String description_str = String("Temperatur");
   display->drawString(64 + x, 45 + y, description_str);
 
-  String value_str = String(temperature_value) + (" °C");
+  String value_str = String(temperature_value, 1) + (" °C");
   display->setFont(ArialMT_Plain_24);
   display->drawString(64 + x, 20 + y, value_str);
 }
@@ -91,7 +128,7 @@ void drawFrameHumiditiy(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t
   String description_str = String("Luftfeuchtigkeit");
   display->drawString(64 + x, 45 + y, description_str);
 
-  String value_str = String(humidity_value) + (" %");
+  String value_str = String(humidity_value, 1) + (" %");
   display->setFont(ArialMT_Plain_24);
   display->drawString(64 + x, 20 + y, value_str);
 }
@@ -103,7 +140,7 @@ void drawFramePressure(OLEDDisplay *display, OLEDDisplayUiState *state, int16_t 
   String description_str = String("Luftdruck");
   display->drawString(64 + x, 45 + y, description_str);
 
-  String value_str = String(pressure_value) + (" hPa");
+  String value_str = String(pressure_value, 1) + (" hPa");
   display->setFont(ArialMT_Plain_16);
   display->drawString(64 + x, 20 + y, value_str);
 }
@@ -219,9 +256,9 @@ FrameCallback frames[] = {drawFrameTemperature, drawFrameHumiditiy, drawFramePre
 // how many frames are there?
 int frameCount = 6;
 
-// // Overlays are statically drawn on top of a frame eg. a clock
-// OverlayCallback overlays[] = { msOverlay };
-// int overlaysCount = 1;
+// Overlays are statically drawn on top of a frame eg. a clock
+OverlayCallback overlays[] = {versionOverlay};
+int overlaysCount = 1;
 
 void printValues()
 {
@@ -254,7 +291,46 @@ void setup()
 
   Serial.println("-------------------------");
   Serial.println("Setup");
+  Serial.println("Version: " + String(VERSION));
   Serial.println("-------------------------");
+
+  ui.setTargetFPS(30);
+
+  // Customize the active and inactive symbol
+  ui.setActiveSymbol(activeSymbol);
+  ui.setInactiveSymbol(inactiveSymbol);
+
+  // You can change this to
+  // TOP, LEFT, BOTTOM, RIGHT
+  ui.setIndicatorPosition(BOTTOM);
+
+  // Defines where the first frame is located in the bar.
+  ui.setIndicatorDirection(LEFT_RIGHT);
+
+  // You can change the transition that is used
+  // SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
+  ui.setFrameAnimation(SLIDE_LEFT);
+
+  // Add frames
+  ui.setFrames(frames, frameCount);
+
+  ui.disableAutoTransition();
+
+  // Add overlays
+  ui.setOverlays(overlays, overlaysCount);
+
+  // Initialising the UI will init the display too.
+  ui.init();
+
+  display.flipScreenVertically();
+
+  // pinMode(PIN_INPUT, INPUT);
+
+  button.attachClick(click, &button);
+  button.attachDoubleClick(doubleClick, &button);
+  button.attachLongPressStart(longPress, &button);
+
+  button.setLongPressIntervalMs(1000);
 
   if (!bme.begin(0x76, &Wire))
   {
@@ -286,43 +362,11 @@ void setup()
     delayTime = 60000; // in milliseconds
   }
 
-  ui.setTargetFPS(30);
-
-  // Customize the active and inactive symbol
-  ui.setActiveSymbol(activeSymbol);
-  ui.setInactiveSymbol(inactiveSymbol);
-
-  // You can change this to
-  // TOP, LEFT, BOTTOM, RIGHT
-  ui.setIndicatorPosition(BOTTOM);
-
-  // Defines where the first frame is located in the bar.
-  ui.setIndicatorDirection(LEFT_RIGHT);
-
-  // You can change the transition that is used
-  // SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
-  ui.setFrameAnimation(SLIDE_LEFT);
-
-  // Add frames
-  ui.setFrames(frames, frameCount);
-
-  ui.disableAutoTransition();
-
-  // // Add overlays
-  // ui.setOverlays(overlays, overlaysCount);
-
-  // Initialising the UI will init the display too.
-  ui.init();
-
-  display.flipScreenVertically();
-
-  pinMode(BUTTONPIN, INPUT);
-
   delay(1000); // Wait a second
 
   // Take an initial measurement of the sealevel pressure
   pressure_value = bme.readPressure() / 100.0F;
-  Serial.println("Pressure hPa: " + String(pressure_value));
+  Serial.println("Pressure hPa: " + String(pressure_value, 1));
   sealevel_pressure_hpa = bme.seaLevelForAltitude(146.0, pressure_value);
   Serial.println("Sealevel Pressure hPa: " + String(sealevel_pressure_hpa));
 
@@ -344,7 +388,8 @@ void loop()
   // Serial.print(F(" Temp: "));
   // Serial.println(remainingTimeBudgetTemp);
 
-  buttonState = digitalRead(BUTTONPIN);
+  // buttonState = digitalRead(PIN_INPUT);
+  button.tick();
 
   if (remainingTimeBudgetTemp <= 0)
   {
@@ -380,11 +425,20 @@ void loop()
   }
 
   // Check if the button is pressed
-  if (buttonState == HIGH && nextFrameDelay <= 0)
+  if (clicked && nextFrameDelay <= 0)
   {
     ui.nextFrame();
     Serial.println("Next Frame");
     nextFrameDelay = 500;
+    clicked = false;
+  }
+
+  if (double_clicked)
+  {
+    ui.previousFrame();
+    Serial.println("Previous Frame");
+    nextFrameDelay = 500;
+    double_clicked = false;
   }
 
   if (remainingTimeBudget > 0)
